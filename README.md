@@ -1,9 +1,23 @@
+<p align="center">
+  <img src="tahta_kalem/assets/ui/tahta-kalem-128.png" alt="TahtaKalem Logo" width="96" />
+</p>
+
 # TahtaKalem — Açık Kaynak Linux / Pardus Etkileşimli Tahta Kalemi (PyQt6)
 
 **TahtaKalem**, Pardus ETAP, Debian, Ubuntu, Raspberry Pi OS (`labwc` / XWayland), Fedora ve Arch gibi Linux dağıtımları için PyQt6 ile sıfırdan geliştirilmiş, **tamamen özgün, telifsiz ve MIT lisanslı** bir etkileşimli tahta ekran çizim uygulamasıdır.
 
 > **100% Özgün ve Açık Kaynak:**  
 > Uygulamanın tüm kaynak kodu, logosu, 132 arayüz ikonu, 26 adet 1920×1080 arka plan sayfası ve 41 adet şeffaf eğitim görseli doğrudan depo içindeki `scripts/generate_ui_assets.py` ve `scripts/generate_content_assets.py` betikleriyle matematiksel vektör çizimi kullanılarak üretilmiştir. Herhangi bir üçüncü parti veya tescilli görsel/kod içermez.
+
+## Ekran Görüntüleri
+
+| Kalem Menüsü, Koordinat Sistemi ve Açıölçer | Yeşil Tahta, Şekiller ve 3B Cisimler |
+| :---: | :---: |
+| ![Kalem Menüsü ve Koordinat Sistemi](docs/screenshots/01-kalem-ve-koordinat.png) | ![Yeşil Tahta ve Şekiller](docs/screenshots/02-yesil-tahta-ve-sekiller.png) |
+
+| Ayarlar — Hızlı Erişim (Çift Parmak Hareketi) | Ayarlar — TahtaKalem |
+| :---: | :---: |
+| ![Ayarlar Hızlı Erişim](docs/screenshots/03-ayarlar-hizli-erisim.png) | ![Ayarlar Logo](docs/screenshots/04-ayarlar-logo.png) |
 
 ## Özellikler
 
