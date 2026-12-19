@@ -16,7 +16,14 @@ from PyQt6.QtCore import QObject, QRect, Qt, QTimer
 from PyQt6.QtGui import QIcon, QPixmap, QShortcut, QKeySequence
 from PyQt6.QtWidgets import QApplication, QFileDialog, QSplashScreen
 
-from .canvas_window import CanvasOverlayWindow
+from .canvas_window import CanvasOverlayWindow, paint_stroke
+from .classroom_tools import (
+    BottomToolsDock,
+    ClassroomTimerWidget,
+    QrShareDialog,
+    ScreenSnipOverlay,
+    capture_desktop_pixmap,
+)
 from .constants import (
     ERASER_SIZES,
     FAV_ICON_FILES,
@@ -31,6 +38,7 @@ from .constants import (
     GestureDirection,
     PenStyle,
 )
+from .lesson import LessonManager
 from .models import CanvasDocument
 from .platform_linux import SingleInstanceGuard
 from .settings import (
@@ -71,7 +79,8 @@ class TahtaKalemApp(QObject):
         super().__init__()
         self.qt_app = qt_app
         self.settings = settings if settings is not None else AppSettings.load()
-        self.doc = CanvasDocument()
+        self.lesson = LessonManager()
+        self.doc = self.lesson.current_page.doc
 
         # Resolve screen work area
         if work_area is not None:
@@ -99,11 +108,21 @@ class TahtaKalemApp(QObject):
         # desktop
         self.canvas = CanvasOverlayWindow(self.doc)
         self.canvas.setWindowTitle("TahtaKalem")
+        self.canvas.smart_shape_enabled = self.settings.smart_shape_enabled
         self.toolbar = ToolbarWindow(self.work_area)
         self.submenu = SubMenuPopupWindow()
         self.settings_win = SettingsWindow(self.settings)
         self.arrow_left = SideArrowWindow("left", self.work_area)
         self.arrow_right = SideArrowWindow("right", self.work_area)
+        self.dock = BottomToolsDock(self.work_area, lang=self.settings.language)
+        self.timer_win = ClassroomTimerWidget(lang=self.settings.language)
+        self.qr_dialog = QrShareDialog(lang=self.settings.language)
+        self.snip_overlay = ScreenSnipOverlay()
+
+        self._autosave_timer = QTimer(self)
+        self._autosave_timer.setSingleShot(True)
+        self._autosave_timer.setInterval(3000)
+        self._autosave_timer.timeout.connect(self._run_autosave)
 
         app_icon = _load_app_icon()
         if not app_icon.isNull():
@@ -152,6 +171,7 @@ class TahtaKalemApp(QObject):
         self.toolbar.set_work_area(self.work_area)
         self.arrow_left.reposition(self.work_area)
         self.arrow_right.reposition(self.work_area)
+        self.dock.reposition(self.work_area)
 
     def _position_toolbar_at_startup(self) -> None:
         wa = self.work_area
@@ -167,11 +187,33 @@ class TahtaKalemApp(QObject):
     def _wire_signals(self) -> None:
         # Canvas signals
         self.canvas.canvas_clicked.connect(self.collapse_submenus)
-        self.canvas.document_changed.connect(self._sync_all_views)
+        self.canvas.document_changed.connect(self._on_document_changed)
         self.canvas.curtain_placed.connect(self._on_curtain_placed)
         self.canvas.gesture_activated.connect(self._on_gesture_activated)
         self.canvas.short_gesture_summon.connect(self._on_short_gesture_summon)
         self.canvas.window_closed.connect(self.close_application)
+
+        # Bottom v2.0 tools & multi-page dock signals
+        self.dock.prev_page_clicked.connect(self.prev_page)
+        self.dock.next_page_clicked.connect(self.next_page)
+        self.dock.add_page_clicked.connect(self.add_page)
+        self.dock.delete_page_clicked.connect(self.delete_page)
+        self.dock.ruler_toggled.connect(self.toggle_ruler)
+        self.dock.protractor_toggled.connect(self.toggle_protractor)
+        self.dock.compass_toggled.connect(self.toggle_compass)
+        self.dock.smart_shape_toggled.connect(self.toggle_smart_shape)
+        self.dock.laser_toggled.connect(self.toggle_laser)
+        self.dock.snip_clicked.connect(self.start_screen_snip)
+        self.dock.timer_toggled.connect(self.toggle_timer)
+        self.dock.vector_paper_selected.connect(self.set_vector_paper)
+        self.dock.custom_bg_requested.connect(self.activate_background_paper)
+        self.dock.save_lesson_requested.connect(self.save_lesson_file)
+        self.dock.open_lesson_requested.connect(self.open_lesson_file)
+        self.dock.export_pdf_requested.connect(self.export_lesson_pdf)
+        self.dock.export_png_requested.connect(self.export_page_png)
+        self.dock.qr_share_clicked.connect(self.open_qr_share)
+        self.snip_overlay.snip_completed.connect(self._on_snip_completed)
+        self.snip_overlay.snip_cancelled.connect(self._on_snip_cancelled)
 
         # Toolbar signals
         self.toolbar.hand_pen_clicked.connect(self.toggle_minimize)
@@ -222,6 +264,10 @@ class TahtaKalemApp(QObject):
             QShortcut(QKeySequence("Ctrl+Z"), w).activated.connect(self.undo)
             QShortcut(QKeySequence("Ctrl+Y"), w).activated.connect(self.redo)
             QShortcut(QKeySequence("Ctrl+Shift+Z"), w).activated.connect(self.redo)
+            QShortcut(QKeySequence("PageUp"), w).activated.connect(self.prev_page)
+            QShortcut(QKeySequence("PageDown"), w).activated.connect(self.next_page)
+            QShortcut(QKeySequence("Ctrl+S"), w).activated.connect(self.save_lesson_file)
+            QShortcut(QKeySequence("Ctrl+E"), w).activated.connect(self.export_lesson_pdf)
             QShortcut(QKeySequence("Escape"), w).activated.connect(self._on_escape)
 
     def _on_escape(self) -> None:
@@ -229,6 +275,17 @@ class TahtaKalemApp(QObject):
         self.collapse_submenus()
         if self.settings_win.isVisible():
             self.settings_win.hide()
+        if self.qr_dialog.isVisible():
+            self.qr_dialog.stop_and_hide()
+
+    def _on_document_changed(self) -> None:
+        self._sync_all_views()
+        if self.settings.autosave_enabled:
+            self._autosave_timer.start()
+
+    def _run_autosave(self) -> None:
+        if self.settings.autosave_enabled:
+            self.lesson.autosave()
 
     def _apply_pen_attributes(self) -> None:
         w, h = INK_DIMENSIONS[self.pen_style][self.ink_size]
@@ -259,19 +316,35 @@ class TahtaKalemApp(QObject):
             self.submenu.ink_size = self.ink_size
             self.submenu.active_tab = self.active_tab
             self.submenu.update()
+        self.dock.sync_state(
+            page_idx=self.lesson.current_index,
+            page_count=self.lesson.page_count,
+            ruler_on=self.canvas.ruler.visible,
+            protractor_on=self.canvas.protractor.visible,
+            compass_on=self.canvas.compass.visible,
+            smart_on=self.canvas.smart_shape_enabled,
+            laser_on=(self.draw_state == DrawState.LASER),
+            timer_on=self.timer_win.isVisible(),
+        )
         self.canvas.update()
         self._raise_chrome()
 
     def _raise_chrome(self) -> None:
-        """Keep toolbar, submenus, arrows, and settings above the drawing canvas."""
+        """Keep toolbar, dock, submenus, arrows, timer, QR, and settings above canvas."""
         if self.arrow_left.isVisible():
             self.arrow_left.raise_()
         if self.arrow_right.isVisible():
             self.arrow_right.raise_()
+        if self.dock.isVisible():
+            self.dock.raise_()
         if self.toolbar.isVisible():
             self.toolbar.raise_()
         if self.submenu.isVisible():
             self.submenu.raise_()
+        if self.timer_win.isVisible():
+            self.timer_win.raise_()
+        if self.qr_dialog.isVisible():
+            self.qr_dialog.raise_()
         if self.settings_win.isVisible():
             self.settings_win.raise_()
 
@@ -294,6 +367,9 @@ class TahtaKalemApp(QObject):
         self._apply_window_geometry()
         self.toolbar.set_minimized(False)
         self.canvas.set_show_frame(True)
+        if self.settings.show_bottom_dock:
+            self.dock.reposition(self.work_area)
+            self.dock.show()
         if self.draw_state == DrawState.PEN and not self.is_nopen:
             self.activate_pen()
         elif self.is_nopen:
@@ -309,6 +385,10 @@ class TahtaKalemApp(QObject):
         self.collapse_submenus()
         if self.settings_win.isVisible():
             self.settings_win.hide()
+        if self.dock.isVisible():
+            self.dock.hide()
+        if self.qr_dialog.isVisible():
+            self.qr_dialog.stop_and_hide()
         if self.canvas.gesture_visible:
             self.canvas.gesture_visible = False
         self.canvas.clear_gesture_animation()
@@ -482,6 +562,9 @@ class TahtaKalemApp(QObject):
         self._closing = True
         self.collapse_submenus()
         self.settings_win.hide()
+        self.dock.hide()
+        self.timer_win.hide()
+        self.qr_dialog.stop_and_hide()
         self.arrow_left.hide()
         self.arrow_right.hide()
         self.toolbar.hide()
@@ -797,9 +880,209 @@ class TahtaKalemApp(QObject):
         self.favourites.clear()
         self._sync_all_views()
 
+    # --- v2.0 Multi-Page, Vector Paper, Classroom Tools, Lesson & QR Sharing ---
+
+    def _bind_current_page(self) -> None:
+        if self.canvas.active_lib.visible:
+            self.canvas.commit_active_library()
+        self.canvas.cancel_triangle()
+        page = self.lesson.current_page
+        self.doc = page.doc
+        self.canvas.doc = page.doc
+        self.canvas.vector_paper = page.vector_paper
+        self._sync_all_views()
+
+    def add_page(self) -> None:
+        if self.canvas.active_lib.visible:
+            self.canvas.commit_active_library()
+        self.lesson.add_page(inherit_paper=True)
+        self._bind_current_page()
+
+    def prev_page(self) -> None:
+        if self.lesson.prev_page():
+            self._bind_current_page()
+
+    def next_page(self) -> None:
+        if self.lesson.next_page():
+            self._bind_current_page()
+
+    def delete_page(self) -> None:
+        self.lesson.delete_current_page()
+        self._bind_current_page()
+
+    def set_vector_paper(self, paper_id: str) -> None:
+        self.lesson.current_page.vector_paper = paper_id
+        self.canvas.vector_paper = paper_id
+        self._on_document_changed()
+
+    def toggle_ruler(self) -> None:
+        self.canvas.ruler.visible = not self.canvas.ruler.visible
+        if self.canvas.ruler.visible:
+            self.canvas.ruler.cx = self.work_area.width() * 0.5
+            self.canvas.ruler.cy = self.work_area.height() * 0.48
+        self._sync_all_views()
+
+    def toggle_protractor(self) -> None:
+        self.canvas.protractor.visible = not self.canvas.protractor.visible
+        if self.canvas.protractor.visible:
+            self.canvas.protractor.cx = self.work_area.width() * 0.5
+            self.canvas.protractor.cy = self.work_area.height() * 0.58
+        self._sync_all_views()
+
+    def toggle_compass(self) -> None:
+        self.canvas.compass.visible = not self.canvas.compass.visible
+        if self.canvas.compass.visible:
+            self.canvas.compass.cx = self.work_area.width() * 0.5
+            self.canvas.compass.cy = self.work_area.height() * 0.5
+        self._sync_all_views()
+
+    def toggle_smart_shape(self) -> None:
+        self.canvas.smart_shape_enabled = not self.canvas.smart_shape_enabled
+        self._sync_all_views()
+
+    def toggle_laser(self) -> None:
+        if self.draw_state == DrawState.LASER:
+            self.activate_pen()
+        else:
+            self.canvas.cancel_triangle()
+            self.is_nopen = False
+            self.draw_state = DrawState.LASER
+            if not self.is_minimized:
+                self.canvas.set_click_through(False)
+            self._sync_all_views()
+
+    def toggle_timer(self) -> None:
+        if self.timer_win.isVisible():
+            self.timer_win.hide()
+        else:
+            x = self.work_area.left() + self.work_area.width() - self.timer_win.width() - 24
+            y = self.work_area.top() + 24
+            self.timer_win.move(x, y)
+            self.timer_win.show()
+            self.timer_win.raise_()
+        self._sync_all_views()
+
+    def start_screen_snip(self) -> None:
+        """Temporarily hide board chrome, capture desktop, and open drag-to-crop overlay."""
+        self.collapse_submenus()
+        was_dock = self.dock.isVisible()
+        self._snip_restore_dock = was_dock
+        self.canvas.hide()
+        self.toolbar.hide()
+        self.dock.hide()
+        self.arrow_left.hide()
+        self.arrow_right.hide()
+        QApplication.processEvents()
+        QTimer.singleShot(140, self._finish_snip_capture)
+
+    def _finish_snip_capture(self) -> None:
+        pm = capture_desktop_pixmap()
+        if pm.isNull():
+            self._on_snip_cancelled()
+            return
+        self.snip_overlay.start_snip(pm, self.work_area)
+
+    def _restore_after_snip(self) -> None:
+        self.canvas.show()
+        self.toolbar.show()
+        if getattr(self, "_snip_restore_dock", False) and not self.is_minimized:
+            self.dock.show()
+        if self.settings.is_side_arrows_enabled:
+            self.arrow_left.show()
+            self.arrow_right.show()
+        self._raise_chrome()
+
+    def _on_snip_completed(self, png_path: str) -> None:
+        self._restore_after_snip()
+        self.activate_library(png_path)
+
+    def _on_snip_cancelled(self) -> None:
+        self._restore_after_snip()
+        self._sync_all_views()
+
+    def save_lesson_file(self, file_path: Optional[str] = None) -> bool:
+        if self.canvas.active_lib.visible:
+            self.canvas.commit_active_library()
+        if not file_path:
+            chosen, _ = QFileDialog.getSaveFileName(
+                self.canvas,
+                "Dersi Kaydet",
+                str(Path.home() / "ders.tkalem"),
+                "TahtaKalem Dersi (*.tkalem)",
+            )
+            if not chosen:
+                return False
+            file_path = chosen if chosen.endswith(".tkalem") else f"{chosen}.tkalem"
+        self.lesson.save_to_file(Path(file_path))
+        return True
+
+    def open_lesson_file(self, file_path: Optional[str] = None) -> bool:
+        if not file_path:
+            chosen, _ = QFileDialog.getOpenFileName(
+                self.canvas,
+                "Ders Aç",
+                str(Path.home()),
+                "TahtaKalem Dersi (*.tkalem)",
+            )
+            if not chosen:
+                return False
+            file_path = chosen
+        if self.lesson.load_from_file(Path(file_path)):
+            self._bind_current_page()
+            return True
+        return False
+
+    def export_lesson_pdf(self, file_path: Optional[str] = None) -> bool:
+        if self.canvas.active_lib.visible:
+            self.canvas.commit_active_library()
+        if not file_path:
+            chosen, _ = QFileDialog.getSaveFileName(
+                self.canvas,
+                "PDF Olarak Kaydet",
+                str(Path.home() / "TahtaKalem-Ders.pdf"),
+                "PDF Dosyası (*.pdf)",
+            )
+            if not chosen:
+                return False
+            file_path = chosen if chosen.endswith(".pdf") else f"{chosen}.pdf"
+        self.lesson.export_pdf(Path(file_path), (self.work_area.width(), self.work_area.height()), paint_stroke)
+        return True
+
+    def export_page_png(self, file_path: Optional[str] = None) -> bool:
+        if self.canvas.active_lib.visible:
+            self.canvas.commit_active_library()
+        if not file_path:
+            chosen, _ = QFileDialog.getSaveFileName(
+                self.canvas,
+                "Sayfayı PNG Olarak Kaydet",
+                str(Path.home() / f"sayfa-{self.lesson.current_index + 1}.png"),
+                "PNG Görseli (*.png)",
+            )
+            if not chosen:
+                return False
+            file_path = chosen if chosen.endswith(".png") else f"{chosen}.png"
+        png = self.lesson.export_page_png_bytes(
+            self.lesson.current_index, (self.work_area.width(), self.work_area.height()), paint_stroke
+        )
+        Path(file_path).write_bytes(png)
+        return True
+
+    def open_qr_share(self) -> str:
+        if self.canvas.active_lib.visible:
+            self.canvas.commit_active_library()
+        sz = (self.work_area.width(), self.work_area.height())
+        pdf_bytes = self.lesson.export_pdf_bytes(sz, paint_stroke)
+        pngs = [self.lesson.export_page_png_bytes(i, sz, paint_stroke) for i in range(self.lesson.page_count)]
+        return self.qr_dialog.start_sharing(pdf_bytes, pngs, self.work_area, lang=self.settings.language)
+
     def _on_settings_updated(self) -> None:
         self.arrow_left.set_arrow_enabled(self.settings.is_side_arrows_enabled)
         self.arrow_right.set_arrow_enabled(self.settings.is_side_arrows_enabled)
+        self.canvas.smart_shape_enabled = self.settings.smart_shape_enabled
+        self.dock.set_language(self.settings.language)
+        self.timer_win.set_language(self.settings.language)
+        if not self.is_minimized:
+            self.dock.setVisible(self.settings.show_bottom_dock)
         self._sync_all_views()
 
 
@@ -832,6 +1115,13 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     if "--expanded" in args:
         controller.expand()
+
+    # Open .tkalem lesson file if passed on CLI
+    for arg in args:
+        if arg.endswith(".tkalem") and Path(arg).exists():
+            controller.open_lesson_file(arg)
+            controller.expand()
+            break
 
     exit_code = qt_app.exec()
     if guard is not None:

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.tarikerenaksu.TahtaKalem</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>TahtaKalem</name>
+  <summary>Open-source interactive whiteboard screen annotation tool for Linux and Pardus</summary>
+  <summary xml:lang="tr">Pardus ve Linux için açık kaynaklı etkileşimli tahta ekran çizim uygulaması</summary>
+  <description>
+    <p>
+      TahtaKalem is a lightweight, 100% original, MIT-licensed interactive whiteboard screen
+      annotation tool built with PyQt6 for Pardus ETAP, Debian, Ubuntu, and Raspberry Pi OS.
+    </p>
+    <p xml:lang="tr">
+      TahtaKalem, Pardus ETAP, Debian, Ubuntu ve Raspberry Pi OS için PyQt6 ile sıfırdan
+      geliştirilmiş, tamamen özgün ve MIT lisanslı bir etkileşimli tahta ekran çizim uygulamasıdır.
+      Çoklu sayfa, PDF dışa aktarma, akıllı şekil tanıma, etkileşimli cetvel/iletki/pergel,
+      ekran kırpma, sınıf zamanlayıcı, 4K vektör arka planlar ve QR kod ile tahta paylaşımı içerir.
+    </p>
+  </description>
+  <launchable type="desktop-id">tahta-kalem.desktop</launchable>
+  <url type="homepage">https://github.com/tarikerenaksu/tahta-kalem</url>
+  <url type="bugtracker">https://github.com/tarikerenaksu/tahta-kalem/issues</url>
+  <provides>
+    <binary>tahta-kalem</binary>
+  </provides>
+  <releases>
+    <release version="2.0.0" date="2026-12-19">
+      <description>
+        <p>Multi-page lessons, PDF/PNG export, autosave, 4K vector papers, smart shape recognition, interactive ruler/protractor/compass, laser pointer, screen snipping, classroom timer, QR LAN sharing, and TR/EN localization.</p>
+      </description>
+    </release>
+    <release version="1.0.0" date="2026-12-18">
+      <description>
+        <p>Initial MIT open-source release with 100% original vector icons, backgrounds, and educational graphics.</p>
+      </description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1" />
+</component>

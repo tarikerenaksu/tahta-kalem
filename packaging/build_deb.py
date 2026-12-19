@@ -12,7 +12,7 @@ import tarfile
 import time
 from pathlib import Path
 
-VERSION = "1.0.0"
+VERSION = "2.0.0"
 PKG_NAME = "tahta-kalem"
 
 
@@ -93,6 +93,22 @@ def build_deb(project_root: Path, output_path: Path) -> Path:
         _add_bytes_to_tar(tf, "./usr/share/applications/tahta-kalem.desktop", desktop_bytes, mode=0o644)
         total_bytes += len(desktop_bytes)
 
+        # AppStream metainfo (Pardus Mağaza / GNOME Software / KDE Discover)
+        meta_src = project_root / "packaging" / "io.github.tarikerenaksu.TahtaKalem.metainfo.xml"
+        if meta_src.exists():
+            meta_bytes = meta_src.read_text(encoding="utf-8").replace("\r\n", "\n").encode("utf-8")
+            ensure_dirs("usr/share/metainfo/io.github.tarikerenaksu.TahtaKalem.metainfo.xml")
+            _add_bytes_to_tar(tf, "./usr/share/metainfo/io.github.tarikerenaksu.TahtaKalem.metainfo.xml", meta_bytes, mode=0o644)
+            total_bytes += len(meta_bytes)
+
+        # MIME type registration for .tkalem lesson files
+        mime_src = project_root / "packaging" / "tahta-kalem-mime.xml"
+        if mime_src.exists():
+            mime_bytes = mime_src.read_text(encoding="utf-8").replace("\r\n", "\n").encode("utf-8")
+            ensure_dirs("usr/share/mime/packages/tahta-kalem.xml")
+            _add_bytes_to_tar(tf, "./usr/share/mime/packages/tahta-kalem.xml", mime_bytes, mode=0o644)
+            total_bytes += len(mime_bytes)
+
         ui_dir = pkg_dir / "assets" / "ui"
         for sz in (16, 24, 32, 48, 64, 128, 256):
             sized_src = ui_dir / f"tahta-kalem-{sz}.png"
@@ -144,6 +160,9 @@ def build_deb(project_root: Path, output_path: Path) -> Path:
         "set -e\n"
         "if command -v update-desktop-database >/dev/null 2>&1; then\n"
         "    update-desktop-database /usr/share/applications || true\n"
+        "fi\n"
+        "if command -v update-mime-database >/dev/null 2>&1; then\n"
+        "    update-mime-database /usr/share/mime || true\n"
         "fi\n"
         "if command -v gtk-update-icon-cache >/dev/null 2>&1; then\n"
         "    gtk-update-icon-cache -f -t /usr/share/icons/hicolor || true\n"

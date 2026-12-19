@@ -104,6 +104,10 @@ class AppSettings:
     is_short_gesture_enabled: bool = True
     is_close_confirmation_enabled: bool = False
     is_gesture_enabled: bool = True
+    smart_shape_enabled: bool = False
+    autosave_enabled: bool = True
+    show_bottom_dock: bool = True
+    language: str = "tr"
     favourites: List[str] = field(default_factory=list)
 
     @classmethod
@@ -135,6 +139,10 @@ class AppSettings:
                 is_short_gesture_enabled=bool(data.get("is_short_gesture_enabled", True)),
                 is_close_confirmation_enabled=bool(data.get("is_close_confirmation_enabled", False)),
                 is_gesture_enabled=bool(data.get("is_gesture_enabled", True)),
+                smart_shape_enabled=bool(data.get("smart_shape_enabled", False)),
+                autosave_enabled=bool(data.get("autosave_enabled", True)),
+                show_bottom_dock=bool(data.get("show_bottom_dock", True)),
+                language=str(data.get("language", "tr")) if str(data.get("language", "tr")) in ("tr", "en") else "tr",
                 favourites=favs,
             )
             return settings

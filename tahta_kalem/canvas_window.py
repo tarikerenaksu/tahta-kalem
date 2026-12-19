@@ -40,6 +40,13 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import QWidget
 
+from .classroom_tools import (
+    PX_PER_CM,
+    InteractiveCompass,
+    InteractiveProtractor,
+    InteractiveRuler,
+    LaserTrail,
+)
 from .constants import (
     ERASER_ANGLE_DEG,
     GESTURE_ACTIVATION_RADIUS,
@@ -63,7 +70,9 @@ from .models import (
     make_triangle_step1_stroke,
     make_triangle_step2_stroke,
 )
+from .papers import paint_vector_paper
 from .platform_linux import overlay_window_flags, set_window_click_through
+from .recognize import recognize_shape
 from .settings import get_ui_asset
 
 
@@ -426,6 +435,20 @@ class CanvasOverlayWindow(QWidget):
         self.eraser_h: float = 83.0
         self.is_gesture_enabled: bool = True
         self.is_short_gesture_enabled: bool = True
+        self.smart_shape_enabled: bool = False
+        self.vector_paper: str = "none"
+
+        # Interactive v2.0 classroom tools on canvas
+        self.ruler = InteractiveRuler()
+        self.protractor = InteractiveProtractor()
+        self.compass = InteractiveCompass()
+        self.laser = LaserTrail()
+        self._ruler_snapped_draw: bool = False
+        self._ruler_draw_start: Point2D = (0.0, 0.0)
+        self._ruler_draw_end: Point2D = (0.0, 0.0)
+        self._laser_timer = QTimer(self)
+        self._laser_timer.setInterval(16)
+        self._laser_timer.timeout.connect(self._tick_laser)
 
         self._click_through: bool = True
         self._show_frame: bool = False
@@ -533,6 +556,8 @@ class CanvasOverlayWindow(QWidget):
             self.setCursor(self._pen_cursor)
         elif self.draw_state == DrawState.ERASER:
             self.setCursor(Qt.CursorShape.BlankCursor)
+        elif self.draw_state == DrawState.LASER:
+            self.setCursor(Qt.CursorShape.CrossCursor)
         elif self.draw_state in (
             DrawState.LINE,
             DrawState.DASH_LINE,
@@ -852,11 +877,79 @@ class CanvasOverlayWindow(QWidget):
             ev.accept()
             return
 
+        # Check interactive Compass / Protractor / Ruler handles before canvas drawing
+        if self.compass.visible:
+            chit = self.compass.hit_test(pos[0], pos[1])
+            if chit == "close":
+                self.compass.visible = False
+                self.document_changed.emit()
+                self.update()
+                ev.accept()
+                return
+            if chit is not None:
+                self.compass.begin_drag(chit, pos)
+                self.update()
+                ev.accept()
+                return
+
+        if self.protractor.visible:
+            phit = self.protractor.hit_test(pos[0], pos[1])
+            if phit == "close":
+                self.protractor.visible = False
+                self.document_changed.emit()
+                self.update()
+                ev.accept()
+                return
+            if phit is not None:
+                self.protractor.begin_drag(phit, pos)
+                self.update()
+                ev.accept()
+                return
+
+        if self.ruler.visible:
+            if self.draw_state == DrawState.PEN and self.ruler.is_near_top_edge(pos[0], pos[1]):
+                snapped = self.ruler.snap_to_top_edge(pos[0], pos[1])
+                self._p_start = snapped
+                self._ruler_draw_start = snapped
+                self._ruler_draw_end = snapped
+                self._ruler_snapped_draw = True
+                self._is_drawing = True
+                self._active_stroke = Stroke(
+                    points=[snapped, snapped],
+                    color=self.ink_color,
+                    width=max(2.0, self.ink_width),
+                    height=max(2.0, self.ink_height),
+                    pen_style=PenStyle.MARKER,
+                    is_highlighter=(self.pen_style == PenStyle.HIGHLIGHTER),
+                    fit_to_curve=False,
+                    tip_shape="ellipse",
+                )
+                self.update()
+                ev.accept()
+                return
+            rhit = self.ruler.hit_test(pos[0], pos[1])
+            if rhit == "close":
+                self.ruler.visible = False
+                self.document_changed.emit()
+                self.update()
+                ev.accept()
+                return
+            if rhit is not None:
+                self.ruler.begin_drag(rhit, pos)
+                self.update()
+                ev.accept()
+                return
+
         self._p_start = pos
         self._is_drawing = True
         self._temp_stroke_count = 0
 
-        if self.draw_state == DrawState.PEN:
+        if self.draw_state == DrawState.LASER:
+            self.laser.add_point(pos[0], pos[1])
+            if not self._laser_timer.isActive():
+                self._laser_timer.start()
+            self.update()
+        elif self.draw_state == DrawState.PEN:
             self._active_stroke = Stroke(
                 points=[pos],
                 color=self.ink_color,
@@ -906,6 +999,24 @@ class CanvasOverlayWindow(QWidget):
             ev.accept()
             return
 
+        if self.compass.drag_mode and (ev.buttons() & Qt.MouseButton.LeftButton):
+            self.compass.update_drag(pos)
+            self.update()
+            ev.accept()
+            return
+
+        if self.protractor.drag_mode and (ev.buttons() & Qt.MouseButton.LeftButton):
+            self.protractor.update_drag(pos)
+            self.update()
+            ev.accept()
+            return
+
+        if self.ruler.drag_mode and (ev.buttons() & Qt.MouseButton.LeftButton):
+            self.ruler.update_drag(pos)
+            self.update()
+            ev.accept()
+            return
+
         if self.draw_state == DrawState.ERASER:
             if self._is_drawing and (ev.buttons() & Qt.MouseButton.LeftButton):
                 if self.doc.erase_at(pos[0], pos[1], self.eraser_w, self.eraser_h):
@@ -917,7 +1028,17 @@ class CanvasOverlayWindow(QWidget):
         if not self._is_drawing or not (ev.buttons() & Qt.MouseButton.LeftButton):
             return
 
-        if self.draw_state == DrawState.PEN and self._active_stroke is not None:
+        if self.draw_state == DrawState.LASER:
+            self.laser.add_point(pos[0], pos[1])
+            if not self._laser_timer.isActive():
+                self._laser_timer.start()
+            self.update()
+        elif self._ruler_snapped_draw and self._active_stroke is not None:
+            snapped = self.ruler.snap_to_top_edge(pos[0], pos[1])
+            self._ruler_draw_end = snapped
+            self._active_stroke.points = [self._ruler_draw_start, snapped]
+            self.update()
+        elif self.draw_state == DrawState.PEN and self._active_stroke is not None:
             last = self._active_stroke.points[-1]
             if math.hypot(pos[0] - last[0], pos[1] - last[1]) >= 2.5:
                 self._active_stroke.points.append(pos)
@@ -960,6 +1081,35 @@ class CanvasOverlayWindow(QWidget):
             ev.accept()
             return
 
+        if self.compass.drag_mode:
+            was_draw = self.compass.drag_mode == "draw"
+            arc_pts = self.compass.end_drag()
+            if was_draw and len(arc_pts) >= 2:
+                arc_stroke = Stroke(
+                    points=arc_pts,
+                    color=self.ink_color,
+                    width=max(2.0, float(self.shape_size)),
+                    height=max(2.0, float(self.shape_size)),
+                    pen_style=PenStyle.MARKER,
+                    fit_to_curve=False,
+                    tip_shape="ellipse",
+                )
+                self.doc.add_stroke(arc_stroke)
+                self.document_changed.emit()
+            self.update()
+            ev.accept()
+            return
+
+        if self.protractor.drag_mode:
+            self.protractor.end_drag()
+            ev.accept()
+            return
+
+        if self.ruler.drag_mode:
+            self.ruler.end_drag()
+            ev.accept()
+            return
+
         if self.draw_state == DrawState.ERASER:
             self.doc.end_erase_drag()
             self._is_drawing = False
@@ -969,14 +1119,28 @@ class CanvasOverlayWindow(QWidget):
         if not self._is_drawing:
             return
 
-        if self.draw_state == DrawState.PEN and self._active_stroke is not None:
-            # Apply automatic curve smoothing on release (smooth FitToCurve=True)
-            if self._active_stroke.fit_to_curve and len(self._active_stroke.points) >= 3:
-                eps = 2.2 if self._active_stroke.is_highlighter else 1.8
-                self._active_stroke.points = fit_stroke_to_curve(self._active_stroke.points, epsilon=eps, subdivisions=6)
-                # Already smoothly resampled into dense curve points -> disable double-subdivision
-                self._active_stroke.fit_to_curve = False
+        if self.draw_state == DrawState.LASER:
+            self._is_drawing = False
+            ev.accept()
+            return
+
+        if self._ruler_snapped_draw and self._active_stroke is not None:
+            self._ruler_snapped_draw = False
             self.doc.add_stroke(self._active_stroke)
+            self._active_stroke = None
+            self.document_changed.emit()
+        elif self.draw_state == DrawState.PEN and self._active_stroke is not None:
+            recognized: Optional[Stroke] = None
+            if self.smart_shape_enabled and not self._active_stroke.is_highlighter and len(self._active_stroke.points) >= 6:
+                recognized = recognize_shape(self._active_stroke.points, self.ink_color, max(2.0, float(self.shape_size)))
+            if recognized is not None:
+                self.doc.add_stroke(recognized)
+            else:
+                if self._active_stroke.fit_to_curve and len(self._active_stroke.points) >= 3:
+                    eps = 2.2 if self._active_stroke.is_highlighter else 1.8
+                    self._active_stroke.points = fit_stroke_to_curve(self._active_stroke.points, epsilon=eps, subdivisions=6)
+                    self._active_stroke.fit_to_curve = False
+                self.doc.add_stroke(self._active_stroke)
             self._active_stroke = None
             self.document_changed.emit()
         elif self.draw_state == DrawState.TRIANGLE:
@@ -1081,6 +1245,10 @@ class CanvasOverlayWindow(QWidget):
         if not self._click_through:
             painter.fillRect(self.rect(), QColor(0, 0, 0, 1))
 
+        # 0.5. Resolution-independent 4K Vector Paper Background
+        if self.vector_paper and self.vector_paper != "none":
+            paint_vector_paper(painter, QRectF(self.rect()), self.vector_paper)
+
         # 1. Background Papers (gridBackgroundPaper)
         if self.doc.backgrounds_visible:
             visible_bgs = [bg for bg in self.doc.backgrounds if bg.visible]
@@ -1126,6 +1294,42 @@ class CanvasOverlayWindow(QWidget):
         if self.active_lib.visible and self.active_lib.pixmap is not None:
             self._paint_active_library(painter)
 
+        # 5.5. Interactive Classroom Tools (Ruler, Protractor, Compass + live compass arc)
+        if self.ruler.visible:
+            self.ruler.paint(painter)
+            if self._ruler_snapped_draw:
+                dist_cm = math.hypot(
+                    self._ruler_draw_end[0] - self._ruler_draw_start[0],
+                    self._ruler_draw_end[1] - self._ruler_draw_start[1],
+                ) / PX_PER_CM
+                mx = (self._ruler_draw_start[0] + self._ruler_draw_end[0]) / 2.0
+                my = (self._ruler_draw_start[1] + self._ruler_draw_end[1]) / 2.0 - 26.0
+                painter.save()
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QBrush(QColor(15, 23, 42, 210)))
+                painter.drawRoundedRect(QRectF(mx - 34, my - 11, 68, 22), 6, 6)
+                painter.setPen(QColor("#FFFFFF"))
+                painter.drawText(QRectF(mx - 34, my - 11, 68, 22), Qt.AlignmentFlag.AlignCenter, f"{dist_cm:.1f} cm")
+                painter.restore()
+        if self.protractor.visible:
+            self.protractor.paint(painter)
+        if self.compass.visible:
+            if len(self.compass.arc_points) >= 2:
+                preview_arc = Stroke(
+                    points=self.compass.arc_points,
+                    color=self.ink_color,
+                    width=max(2.0, float(self.shape_size)),
+                    height=max(2.0, float(self.shape_size)),
+                    pen_style=PenStyle.MARKER,
+                    fit_to_curve=False,
+                )
+                paint_stroke(painter, preview_arc)
+            self.compass.paint(painter, self.ink_color)
+
+        # 5.6. Fading Laser Pointer Trail
+        if self.laser.points:
+            self.laser.paint(painter)
+
         # 6. Rotated Eraser cursor outline
         if not self._click_through and self.draw_state == DrawState.ERASER and self._hover_pos is not None:
             self._paint_eraser_cursor(painter, self._hover_pos)
@@ -1135,7 +1339,7 @@ class CanvasOverlayWindow(QWidget):
         if frame_op > 0.01:
             painter.save()
             painter.setOpacity(frame_op)
-            pen = QPen(QColor(0x1E, 0x90, 0xFF, 230), 6.0)
+            pen = QPen(QColor(0x0D, 0x94, 0x88, 230), 6.0)
             painter.setPen(pen)
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRect(QRectF(3.0, 3.0, self.width() - 6.0, self.height() - 6.0))
@@ -1155,6 +1359,11 @@ class CanvasOverlayWindow(QWidget):
             painter.restore()
 
         painter.end()
+
+    def _tick_laser(self) -> None:
+        if not self.laser.prune():
+            self._laser_timer.stop()
+        self.update()
 
     def _paint_curtain(self, painter: QPainter) -> None:
         painter.save()

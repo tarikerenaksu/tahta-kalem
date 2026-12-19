@@ -65,6 +65,9 @@ def tk_app(qtbot, tmp_path):
     yield controller
     controller.collapse_submenus()
     controller.settings_win.hide()
+    controller.dock.hide()
+    controller.timer_win.hide()
+    controller.qr_dialog.stop_and_hide()
     controller.arrow_left.hide()
     controller.arrow_right.hide()
     controller.toolbar.hide()
@@ -405,7 +408,204 @@ def test_deb_package_builder(tmp_path):
         dnames = set(dtf.getnames())
         assert "./usr/bin/tahta-kalem" in dnames
         assert "./usr/share/applications/tahta-kalem.desktop" in dnames
+        assert "./usr/share/metainfo/io.github.tarikerenaksu.TahtaKalem.metainfo.xml" in dnames
+        assert "./usr/share/mime/packages/tahta-kalem.xml" in dnames
         for sz in (16, 24, 32, 48, 64, 128, 256):
             assert f"./usr/share/icons/hicolor/{sz}x{sz}/apps/tahta-kalem.png" in dnames
         assert "./usr/share/pixmaps/tahta-kalem.png" in dnames
         assert "./usr/lib/tahta-kalem/tahta_kalem/app.py" in dnames
+
+
+# ---------------------------------------------------------------------------
+# v2.0 Feature Tests: Vector Papers, Smart Shapes, Multi-Page/PDF, Classroom Tools, QR LAN Share
+# ---------------------------------------------------------------------------
+
+def test_v2_vector_papers_render_cleanly():
+    from PyQt6.QtCore import QRectF
+    from PyQt6.QtGui import QPainter
+    from tahta_kalem.papers import VECTOR_PAPERS, paint_vector_paper
+
+    assert len(VECTOR_PAPERS) >= 15
+    for pid, tr_lbl, en_lbl in VECTOR_PAPERS:
+        assert tr_lbl and en_lbl
+        img = QImage(320, 180, QImage.Format.Format_ARGB32)
+        img.fill(Qt.GlobalColor.transparent)
+        p = QPainter(img)
+        painted = paint_vector_paper(p, QRectF(0, 0, 320, 180), pid)
+        p.end()
+        if pid == "none":
+            assert painted is False
+        else:
+            assert painted is True
+            # Center or corner pixel must be opaque
+            assert img.pixelColor(10, 10).alpha() == 255
+
+
+def test_v2_smart_shape_recognition():
+    from tahta_kalem.recognize import recognize_shape
+
+    col = (255, 13, 148, 136)
+
+    # 1. Nearly straight hand-drawn line
+    line_pts = [(100.0 + i * 10.0, 200.0 + (2.0 if i % 2 else -2.0)) for i in range(25)]
+    rec_line = recognize_shape(line_pts, col, 3.0)
+    assert rec_line is not None and len(rec_line.points) == 2
+
+    # 2. Hand-drawn circle
+    circ_pts = [
+        (300.0 + (80.0 + (2.0 if i % 3 == 0 else -1.5)) * math.cos(2 * math.pi * i / 40),
+         300.0 + (80.0 + (1.5 if i % 2 == 0 else -2.0)) * math.sin(2 * math.pi * i / 40))
+        for i in range(41)
+    ]
+    rec_circ = recognize_shape(circ_pts, col, 3.0)
+    assert rec_circ is not None and len(rec_circ.points) == 65
+
+    # 3. Hand-drawn rectangle
+    rect_pts = (
+        [(100.0 + i * 15.0, 100.0) for i in range(15)]
+        + [(310.0, 100.0 + i * 12.0) for i in range(12)]
+        + [(310.0 - i * 15.0, 232.0) for i in range(15)]
+        + [(100.0, 232.0 - i * 12.0) for i in range(12)]
+    )
+    rec_rect = recognize_shape(rect_pts, col, 3.0)
+    assert rec_rect is not None and len(rec_rect.points) == 5 and rec_rect.tip_shape == "rectangle"
+
+    # 4. Hand-drawn triangle
+    tri_pts = (
+        [(200.0 + i * 12.0, 400.0) for i in range(15)]
+        + [(368.0 - i * 6.0, 400.0 - i * 14.0) for i in range(15)]
+        + [(284.0 - i * 6.0, 204.0 + i * 14.0) for i in range(15)]
+    )
+    rec_tri = recognize_shape(tri_pts, col, 3.0)
+    assert rec_tri is not None and len(rec_tri.points) == 4
+
+    # 5. Open wavy S-curve (handwriting) should NOT be snapped to a geometric shape
+    wave_pts = [(100.0 + i * 12.0, 300.0 + 45.0 * math.sin(i * 0.55)) for i in range(25)]
+    assert recognize_shape(wave_pts, col, 3.0) is None
+
+
+def test_v2_multipage_lesson_save_load_autosave_pdf_and_png(tk_app, tmp_path):
+    tk_app.expand()
+    tk_app.set_vector_paper("coordinate")
+    tk_app.doc.add_stroke(make_line_stroke((100, 100), (400, 250), (255, 13, 148, 136), 5))
+
+    # Add page 2 with greenboard
+    tk_app.add_page()
+    assert tk_app.lesson.page_count == 2 and tk_app.lesson.current_index == 1
+    tk_app.set_vector_paper("greenboard")
+    tk_app.doc.add_stroke(make_ellipse_stroke((500, 300), (620, 380), (255, 255, 255, 255), 3))
+
+    # Navigate back and forth
+    tk_app.prev_page()
+    assert tk_app.lesson.current_index == 0 and tk_app.canvas.vector_paper == "coordinate"
+    tk_app.next_page()
+    assert tk_app.lesson.current_index == 1 and tk_app.canvas.vector_paper == "greenboard"
+
+    # Save & reload .tkalem file
+    lesson_file = tmp_path / "test_ders.tkalem"
+    assert tk_app.save_lesson_file(str(lesson_file)) is True
+    assert lesson_file.exists()
+    tk_app.delete_page()
+    assert tk_app.lesson.page_count == 1
+    assert tk_app.open_lesson_file(str(lesson_file)) is True
+    assert tk_app.lesson.page_count == 2
+    assert len(tk_app.lesson.pages[0].doc.strokes) == 1
+    assert len(tk_app.lesson.pages[1].doc.strokes) == 1
+
+    # Autosave
+    tk_app.lesson.autosave_dir = tmp_path / "autosave"
+    saved = tk_app.lesson.autosave()
+    assert saved is not None and saved.exists()
+
+    # Multi-page PDF export + PNG export
+    pdf_path = tmp_path / "ders.pdf"
+    assert tk_app.export_lesson_pdf(str(pdf_path)) is True
+    pdf_raw = pdf_path.read_bytes()
+    assert pdf_raw.startswith(b"%PDF-") and len(pdf_raw) > 2000
+
+    png_path = tmp_path / "sayfa.png"
+    assert tk_app.export_page_png(str(png_path)) is True
+    assert png_path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_v2_interactive_ruler_protractor_compass_laser_timer_and_i18n(tk_app):
+    tk_app.expand()
+
+    # Ruler toggle, move, top-edge snap
+    tk_app.toggle_ruler()
+    r = tk_app.canvas.ruler
+    assert r.visible is True
+    top_pt = (r.cx, r.cy - r.height / 2.0)
+    assert r.is_near_top_edge(top_pt[0], top_pt[1]) is True
+    snapped = r.snap_to_top_edge(r.cx + 50.0, top_pt[1] + 5.0)
+    assert abs(snapped[0] - (r.cx + 50.0)) < 1.0
+
+    # Protractor toggle & drag resize
+    tk_app.toggle_protractor()
+    pr = tk_app.canvas.protractor
+    assert pr.visible is True
+    pr.begin_drag("resize", (pr.cx, pr.cy - pr.radius))
+    pr.update_drag((pr.cx, pr.cy - 240.0))
+    pr.end_drag()
+    assert abs(pr.radius - 240.0) < 1.0
+
+    # Compass toggle & arc sweep
+    tk_app.toggle_compass()
+    cp = tk_app.canvas.compass
+    assert cp.visible is True
+    cp.begin_drag("draw", cp.tip_pos)
+    cp.update_drag((cp.cx, cp.cy + cp.radius))
+    pts = cp.end_drag()
+    assert len(pts) >= 10
+
+    # Laser pointer toggle & trail
+    tk_app.toggle_laser()
+    assert tk_app.draw_state == DrawState.LASER
+    tk_app.canvas.laser.add_point(200.0, 200.0)
+    tk_app.canvas.laser.add_point(240.0, 210.0)
+    assert len(tk_app.canvas.laser.points) == 2
+
+    # Classroom Timer countdown & stopwatch
+    tk_app.toggle_timer()
+    assert tk_app.timer_win.isVisible() is True
+    tk_app.timer_win.set_countdown(125)
+    assert tk_app.timer_win._lbl_time.text() == "02:05"
+    tk_app.timer_win._on_tick()
+    assert tk_app.timer_win._lbl_time.text() == "02:04"
+    tk_app.timer_win.toggle_mode()
+    tk_app.timer_win._on_tick()
+    assert tk_app.timer_win._lbl_time.text() == "00:01"
+
+    # Language switch TR <-> EN
+    tk_app.settings.language = "en"
+    tk_app._on_settings_updated()
+    assert tk_app.dock._btn_ruler.text() == "Ruler"
+    assert tk_app.dock._btn_qr.text() == "QR Share"
+
+
+def test_v2_qr_encoder_and_lan_http_share_server(tk_app):
+    import urllib.request
+    from tahta_kalem.qr import encode_qr_matrix, render_qr_pixmap
+
+    mat = encode_qr_matrix("http://192.168.1.42:8765/")
+    assert len(mat) in (21, 25, 29, 33)
+    assert len(mat) == len(mat[0])
+    pm = render_qr_pixmap("http://192.168.1.42:8765/", pixel_size=200)
+    assert not pm.isNull() and pm.width() >= 150
+
+    tk_app.expand()
+    tk_app.doc.add_stroke(make_line_stroke((50, 50), (250, 150), (255, 0, 0, 200), 4))
+    url = tk_app.open_qr_share()
+    assert url.startswith("http://") and tk_app.qr_dialog.server.is_running
+    port = tk_app.qr_dialog.server._server.server_address[1]
+    base = f"http://127.0.0.1:{port}"
+    try:
+        html = urllib.request.urlopen(f"{base}/", timeout=5).read().decode("utf-8")
+        assert "TahtaKalem" in html and "/ders.pdf" in html
+        pdf = urllib.request.urlopen(f"{base}/ders.pdf", timeout=5).read()
+        assert pdf.startswith(b"%PDF-")
+        png = urllib.request.urlopen(f"{base}/sayfa-1.png", timeout=5).read()
+        assert png.startswith(b"\x89PNG\r\n\x1a\n")
+    finally:
+        tk_app.qr_dialog.stop_and_hide()
+        assert tk_app.qr_dialog.server.is_running is False

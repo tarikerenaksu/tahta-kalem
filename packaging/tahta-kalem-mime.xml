@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-tahta-kalem">
+    <comment>TahtaKalem Lesson File</comment>
+    <comment xml:lang="tr">TahtaKalem Ders Dosyası</comment>
+    <glob pattern="*.tkalem"/>
+    <icon name="tahta-kalem"/>
+  </mime-type>
+</mime-info>

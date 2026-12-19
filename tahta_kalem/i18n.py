@@ -1,0 +1,83 @@
+"""Lightweight Turkish / English localization table for TahtaKalem."""
+
+from __future__ import annotations
+
+from typing import Dict
+
+STRINGS: Dict[str, Dict[str, str]] = {
+    "tr": {
+        "app_subtitle": "Açık Kaynak Tahta Kalemi",
+        "ruler": "Cetvel",
+        "protractor": "İletki",
+        "compass": "Pergel",
+        "smart_shape": "Akıllı Şekil",
+        "laser": "Lazer",
+        "snip": "Kırp",
+        "timer": "Sayaç",
+        "papers": "Kağıt",
+        "lesson_pdf": "Ders / PDF",
+        "qr_share": "QR Paylaş",
+        "new_page": "Yeni Sayfa",
+        "prev_page": "Önceki Sayfa",
+        "next_page": "Sonraki Sayfa",
+        "del_page": "Sayfayı Sil",
+        "save_lesson": "Dersi Kaydet (.tkalem)",
+        "open_lesson": "Ders Aç (.tkalem)",
+        "export_pdf": "PDF Olarak Kaydet (.pdf)",
+        "export_png": "Sayfayı PNG Olarak Kaydet",
+        "custom_bg_img": "Özel Görsel Seç...",
+        "timer_title": "Sınıf Zamanlayıcı",
+        "countdown": "Geri Sayım",
+        "stopwatch": "Kronometre",
+        "start": "Başlat",
+        "pause": "Duraklat",
+        "reset": "Sıfırla",
+        "qr_title": "Tahtayı QR ile Paylaş",
+        "qr_hint": "Aynı Wi-Fi ağındaki telefon veya tablet ile QR kodu okutarak tüm sayfaları PDF olarak indirebilirsiniz.",
+        "close": "Kapat",
+        "language_label": "Arayüz Dili",
+        "smart_shape_chk": "Akıllı şekil tanımayı etkinleştir (çizgi, daire, üçgen, dikdörtgen).",
+        "autosave_chk": "Dersleri arka planda otomatik yedekle.",
+        "dock_chk": "Alt sayfa ve etkileşimli araç çubuğunu göster.",
+    },
+    "en": {
+        "app_subtitle": "Open-Source Whiteboard Pen",
+        "ruler": "Ruler",
+        "protractor": "Protractor",
+        "compass": "Compass",
+        "smart_shape": "Smart Shape",
+        "laser": "Laser",
+        "snip": "Snip",
+        "timer": "Timer",
+        "papers": "Paper",
+        "lesson_pdf": "Lesson / PDF",
+        "qr_share": "QR Share",
+        "new_page": "New Page",
+        "prev_page": "Previous Page",
+        "next_page": "Next Page",
+        "del_page": "Delete Page",
+        "save_lesson": "Save Lesson (.tkalem)",
+        "open_lesson": "Open Lesson (.tkalem)",
+        "export_pdf": "Export as PDF (.pdf)",
+        "export_png": "Export Page as PNG",
+        "custom_bg_img": "Choose Custom Image...",
+        "timer_title": "Classroom Timer",
+        "countdown": "Countdown",
+        "stopwatch": "Stopwatch",
+        "start": "Start",
+        "pause": "Pause",
+        "reset": "Reset",
+        "qr_title": "Share Board via QR",
+        "qr_hint": "Scan the QR code from any phone or tablet on the same Wi-Fi network to download all pages as PDF.",
+        "close": "Close",
+        "language_label": "Interface Language",
+        "smart_shape_chk": "Enable smart shape recognition (line, circle, triangle, rectangle).",
+        "autosave_chk": "Automatically back up lessons in the background.",
+        "dock_chk": "Show bottom pages & interactive tools dock.",
+    },
+}
+
+
+def tr_text(lang: str, key: str) -> str:
+    table = STRINGS.get(lang, STRINGS["tr"])
+    return table.get(key, STRINGS["tr"].get(key, key))

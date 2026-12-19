@@ -44,9 +44,16 @@ sudo install -Dm644 "$PROJECT_DIR/tahta_kalem/assets/ui/tahta-kalem.png" \
     /usr/share/pixmaps/tahta-kalem.png
 sudo install -Dm644 "$SCRIPT_DIR/tahta-kalem.desktop" \
     /usr/share/applications/tahta-kalem.desktop
+sudo install -Dm644 "$SCRIPT_DIR/io.github.tarikerenaksu.TahtaKalem.metainfo.xml" \
+    /usr/share/metainfo/io.github.tarikerenaksu.TahtaKalem.metainfo.xml
+sudo install -Dm644 "$SCRIPT_DIR/tahta-kalem-mime.xml" \
+    /usr/share/mime/packages/tahta-kalem.xml
 
 if command -v update-desktop-database >/dev/null 2>&1; then
     sudo update-desktop-database /usr/share/applications || true
+fi
+if command -v update-mime-database >/dev/null 2>&1; then
+    sudo update-mime-database /usr/share/mime || true
 fi
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
     sudo gtk-update-icon-cache -f -t /usr/share/icons/hicolor || true

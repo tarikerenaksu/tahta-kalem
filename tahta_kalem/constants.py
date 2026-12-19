@@ -23,6 +23,7 @@ class DrawState(IntEnum):
     TRIANGLE = 8
     NO_PEN = 9
     CURTAIN = 10
+    LASER = 11
 
 
 class GestureDirection(IntEnum):

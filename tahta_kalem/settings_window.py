@@ -381,7 +381,7 @@ class SettingsWindow(QWidget):
         self._lbl_brand.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._lbl_brand.setStyleSheet(f"color: {ACCENT_HEX}; font-weight: bold; font-size: 12px;")
 
-        ver = QLabel("Sürüm 1.0 • Linux / Pardus", page)
+        ver = QLabel("Sürüm 2.0 • Linux / Pardus", page)
         ver.setGeometry(46, 127, 224, 20)
         ver.setAlignment(Qt.AlignmentFlag.AlignCenter)
         ver.setStyleSheet("color: #334155; font-weight: bold; font-size: 11px;")
@@ -390,6 +390,9 @@ class SettingsWindow(QWidget):
         bld.setGeometry(30, 150, 256, 18)
         bld.setAlignment(Qt.AlignmentFlag.AlignCenter)
         bld.setStyleSheet("color: #64748B; font-size: 10px;")
+
+        self._btn_lang = self._action_btn(page, "Dil: Türkçe (TR)", 82, 182, 152, 24)
+        self._btn_lang.clicked.connect(self._on_toggle_language)
 
         self._stack.addWidget(page)
 
@@ -459,8 +462,12 @@ class SettingsWindow(QWidget):
         self._chk_short_gesture.clicked.connect(self._on_speed_access_changed)
 
         self._chk_side_arrows = _CrispCheckBox("Ekran alt kenarlarında çağırma oklarını göster.", page)
-        self._chk_side_arrows.setGeometry(15, 192, 300, 22)
+        self._chk_side_arrows.setGeometry(15, 186, 300, 22)
         self._chk_side_arrows.clicked.connect(self._on_speed_access_changed)
+
+        self._chk_bottom_dock = _CrispCheckBox("Alt sayfa ve etkileşimli araç çubuğunu göster.", page)
+        self._chk_bottom_dock.setGeometry(15, 212, 300, 22)
+        self._chk_bottom_dock.clicked.connect(self._on_speed_access_changed)
 
         self._stack.addWidget(page)
 
@@ -483,6 +490,15 @@ class SettingsWindow(QWidget):
         )
         self._chk_preload.setGeometry(15, 70, 290, 42)
         self._chk_preload.clicked.connect(self._on_preload_changed)
+
+        self._chk_autosave = _CrispCheckBox("Dersleri arka planda otomatik yedekle.", page)
+        self._chk_autosave.setGeometry(15, 124, 290, 24)
+        self._chk_autosave.clicked.connect(self._on_v2_opts_changed)
+
+        self._chk_smart_shape = _CrispCheckBox("Akıllı şekil tanımayı varsayılan olarak aç.", page)
+        self._chk_smart_shape.setGeometry(15, 152, 290, 24)
+        self._chk_smart_shape.clicked.connect(self._on_v2_opts_changed)
+
         self._stack.addWidget(page)
 
     def _build_page_about(self) -> None:
@@ -565,11 +581,15 @@ class SettingsWindow(QWidget):
         self._chk_short_gesture.setChecked(s.is_short_gesture_enabled)
         self._chk_short_gesture.setEnabled(s.is_gesture_enabled)
         self._chk_side_arrows.setChecked(s.is_side_arrows_enabled)
+        self._chk_bottom_dock.setChecked(s.show_bottom_dock)
         self._chk_close_confirm.setChecked(s.is_close_confirmation_enabled)
 
         self._chk_autostart.setChecked(s.auto_start)
         self._chk_preload.setChecked(s.pre_load and not s.auto_start)
         self._chk_preload.setEnabled(not s.auto_start)
+        self._chk_autosave.setChecked(s.autosave_enabled)
+        self._chk_smart_shape.setChecked(s.smart_shape_enabled)
+        self._btn_lang.setText("Dil: Türkçe (TR)" if s.language == "tr" else "Language: English (EN)")
 
     def select_page(self, idx: int, animate: bool = True) -> None:
         self._stack.setCurrentIndex(idx)
@@ -642,6 +662,20 @@ class SettingsWindow(QWidget):
         self.settings.is_gesture_enabled = self._chk_gesture.isChecked()
         self.settings.is_short_gesture_enabled = self._chk_short_gesture.isChecked()
         self.settings.is_side_arrows_enabled = self._chk_side_arrows.isChecked()
+        self.settings.show_bottom_dock = self._chk_bottom_dock.isChecked()
+        self.settings.save()
+        self.refresh_ui()
+        self.settings_changed.emit()
+
+    def _on_v2_opts_changed(self) -> None:
+        self.settings.autosave_enabled = self._chk_autosave.isChecked()
+        self.settings.smart_shape_enabled = self._chk_smart_shape.isChecked()
+        self.settings.save()
+        self.refresh_ui()
+        self.settings_changed.emit()
+
+    def _on_toggle_language(self) -> None:
+        self.settings.language = "en" if self.settings.language == "tr" else "tr"
         self.settings.save()
         self.refresh_ui()
         self.settings_changed.emit()
